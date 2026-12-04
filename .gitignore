@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+venv/
+.env
+data/raw_videos/
+*.mp4
+*.avi
+*.mov
+.DS_Store
+.vscode/
+.idea/
