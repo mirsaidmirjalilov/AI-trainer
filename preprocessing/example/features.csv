@@ -1,0 +1,4 @@
+video_id,subject_id,frame,time_ms,label,side,min_visibility,knee_angle_deg,hip_angle_deg,torso_lean_deg,shin_lean_deg,hip_depth_ratio,knee_ankle_offset_ratio,time_source,exercise
+synthetic_geometry,,0,0,,right,0.95,180.0,180.0,0.0,0.0,-0.5,0.0,input,squat
+synthetic_geometry,,1,40,,right,0.95,90.0,87.08916217383225,15.524110996754258,18.43494882292201,0.15811388300841897,0.15811388300841897,input,squat
+synthetic_geometry,,2,80,,right,0.95,90.0,87.08916217383225,15.524110996754258,18.43494882292201,0.15811388300841897,0.15811388300841897,input,squat

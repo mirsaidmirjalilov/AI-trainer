@@ -1,0 +1,16 @@
+video_id,subject_id,frame,time_ms,label,side,min_visibility,elbow_angle_deg,upper_arm_torso_angle_deg,torso_lean_deg,wrist_height_ratio,elbow_torso_offset_ratio,time_source,exercise
+synthetic_curl_1,synthetic_P1,0,,,left,0.9,180.0,0.0,0.0,-0.5,0.0,,bicep_curl
+synthetic_curl_1,synthetic_P1,1,,,left,0.9,90.0,0.0,0.0,0.0,0.0,,bicep_curl
+synthetic_curl_1,synthetic_P1,2,,,left,0.9,0.0,0.0,0.0,0.4666666666666667,0.0,,bicep_curl
+synthetic_curl_2,synthetic_P2,0,,,right,0.9,180.0,0.0,0.0,-0.5,0.0,,bicep_curl
+synthetic_curl_2,synthetic_P2,1,,,right,0.9,90.0,0.0,0.0,0.0,0.0,,bicep_curl
+synthetic_curl_2,synthetic_P2,2,,,right,0.9,0.0,0.0,0.0,0.4666666666666667,0.0,,bicep_curl
+synthetic_curl_3,synthetic_P3,0,,,left,0.9,180.0,0.0,0.0,-0.5,0.0,,bicep_curl
+synthetic_curl_3,synthetic_P3,1,,,left,0.9,90.0,0.0,0.0,0.0,0.0,,bicep_curl
+synthetic_curl_3,synthetic_P3,2,,,left,0.9,0.0,0.0,0.0,0.4666666666666667,0.0,,bicep_curl
+synthetic_curl_4,synthetic_P4,0,,,right,0.9,180.0,0.0,0.0,-0.5,0.0,,bicep_curl
+synthetic_curl_4,synthetic_P4,1,,,right,0.9,90.0,0.0,0.0,0.0,0.0,,bicep_curl
+synthetic_curl_4,synthetic_P4,2,,,right,0.9,0.0,0.0,0.0,0.4666666666666667,0.0,,bicep_curl
+synthetic_curl_5,synthetic_P5,0,,,left,0.9,180.0,0.0,0.0,-0.5,0.0,,bicep_curl
+synthetic_curl_5,synthetic_P5,1,,,left,0.9,90.0,0.0,0.0,0.0,0.0,,bicep_curl
+synthetic_curl_5,synthetic_P5,2,,,left,0.9,0.0,0.0,0.0,0.4666666666666667,0.0,,bicep_curl

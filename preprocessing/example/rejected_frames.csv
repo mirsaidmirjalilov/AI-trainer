@@ -1,0 +1,3 @@
+video_id,subject_id,frame,time_ms,label,reason,time_source,exercise
+synthetic_geometry,,3,120,,left=missing_joint|right=low_or_invalid_visibility,input,squat
+synthetic_geometry,,4,160,,no_pose,input,squat
