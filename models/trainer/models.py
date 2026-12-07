@@ -56,6 +56,14 @@ def _registry(seed: int) -> dict:
                       {"clf__max_depth": [3, 6], "clf__learning_rate": [0.05, 0.1]})
     except ImportError:
         pass
+    try:
+        from .torch_mlp import PyTorchMLPClassifier
+        reg["torch_mlp"] = (
+            _pipe(PyTorchMLPClassifier(epochs=40, batch_size=32, random_state=seed)),
+            {"clf__hidden_sizes": [(64, 32), (128, 64)], "clf__dropout": [0.2, 0.3], "clf__lr": [1e-3, 3e-4]},
+        )
+    except ImportError:
+        pass
     return reg
 
 
