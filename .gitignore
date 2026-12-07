@@ -9,3 +9,4 @@ data/raw_videos/
 .DS_Store
 .vscode/
 .idea/
+*.task
