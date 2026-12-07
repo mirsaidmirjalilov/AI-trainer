@@ -15,7 +15,10 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-META_COLS = {"subject_id", "video_id", "frame", "timestamp", "exercise", "label", "rep_id"}
+META_COLS = {
+    "subject_id", "video_id", "frame", "exercise", "label",
+    "time_ms", "min_visibility", "side", "time_source",
+}
 REQUIRED_COLS = {"subject_id", "video_id", "frame", "label"}
 STAT_NAMES = ("mean", "std", "min", "max", "range", "vel_mean_abs", "vel_max_abs")
 

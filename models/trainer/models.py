@@ -15,7 +15,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 from sklearn.tree import DecisionTreeClassifier
 
-DEFAULT_MODELS = ["dummy", "stump", "logreg", "knn", "svm", "rf", "lgbm", "xgb", "mlp"]
+DEFAULT_MODELS = ["dummy", "stump", "logreg", "knn", "svm", "rf", "lgbm", "xgb", "mlp", "torch_mlp"]
 
 
 def _pipe(clf) -> Pipeline:
