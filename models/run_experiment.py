@@ -61,9 +61,6 @@ def main():
         df = df[df["exercise"] == a.exercise]
         if df.empty:
             raise SystemExit(f"No rows for exercise '{a.exercise}'")
-        
-    df = df[df["label"].notna() & (df["label"].astype(str).str.strip() != "")].reset_index(drop=True)
-    
     cols = select_feature_columns(df, a.features, a.exclude)
 
     s = (build_windows(df, cols, a.fps, a.window, a.stride, a.min_purity)
