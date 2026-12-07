@@ -1,0 +1,32 @@
+{
+  "data": "data/synthetic_squat.csv",
+  "exercise": "squat",
+  "unit": "window",
+  "fps": 30.0,
+  "window": 1.0,
+  "stride": 0.25,
+  "min_purity": 0.8,
+  "features": null,
+  "exclude": null,
+  "models": "dummy,stump,logreg,knn,svm,rf,lgbm,xgb,mlp,torch_mlp",
+  "folds": 5,
+  "no_search": true,
+  "good_label": "correct",
+  "seed": 42,
+  "n_jobs": -1,
+  "data_version": "v0_verify",
+  "notes": "",
+  "out": "experiments",
+  "model": "mlp",
+  "exp_id": "20261207-213323-mlp-1b2f",
+  "feature_columns": [
+    "rep_id",
+    "angle_knee_l",
+    "angle_knee_r",
+    "angle_hip_l",
+    "angle_hip_r",
+    "angle_torso",
+    "knee_ankle_ratio",
+    "angle_ankle_l"
+  ]
+}
