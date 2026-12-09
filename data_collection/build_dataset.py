@@ -1,16 +1,17 @@
 #!/usr/bin/env python
 """Batch-process raw exercise videos into a single labeled feature CSV.
 
-Expected folder layout:
-    raw_videos/<exercise>/<label>/<subject_id>_<video_name>.mp4
-    where <exercise> is 'squat' or 'bicep_curl'.
+Supports both folder layouts automatically:
+  1. Team layout:   raw_videos/<exercise>/<label>/<subject_id>_<video_name>.mp4
+  2. Public layout: <raw_dir>/<exercise>/<good|bad>/<front|side|diagonal>/subject_001_...mp4
 
 Example:
-    python scripts/build_dataset.py --raw-dir raw_videos --out data/features_v1.csv
+    python scripts/build_dataset.py --raw-dir "Dataset Exercise-wise" --out data/public_side_v2.csv
 """
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -31,6 +32,8 @@ from preprocessing.feature_engineering import (  # noqa: E402
 )
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv"}
+VIEW_FOLDERS = {"front", "side", "diagonal"}
+LABEL_MAP = {"good": "correct", "bad": "bad_form"}
 
 TASK_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
@@ -40,8 +43,13 @@ TASK_MODEL_URL = (
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--raw-dir", default="raw_videos", help="Root folder: <exercise>/<label>/<subject>_<id>.mp4")
-    p.add_argument("--out", default="data/features_v1.csv", help="Output CSV path")
+    p.add_argument("--raw-dir", default="raw_videos", help="Root video folder")
+    p.add_argument("--out", default="data/public_side_v2.csv", help="Output CSV path")
+    p.add_argument(
+        "--view",
+        default="side",
+        help="Camera viewpoint subfolder to keep when view folders exist (default: side, or 'all')",
+    )
     p.add_argument("--min-vis", type=float, default=0.5, help="Minimum joint visibility passed to extract_features")
     return p.parse_args()
 
@@ -100,6 +108,37 @@ def detect_landmarks(pose_bundle, rgb_frame):
     return results.pose_landmarks[0] if results.pose_landmarks else None
 
 
+def parse_subject_id(video_stem: str) -> str:
+    """Extract 'subject_001' for public dataset files or prefix before '_' for team files."""
+    match = re.search(r"(subject_\d+)", video_stem, re.IGNORECASE)
+    if match:
+        return match.group(1).lower()
+    return video_stem.split("_")[0] if "_" in video_stem else "P01"
+
+
+def resolve_video_meta(rel_parts: tuple[str, ...], target_view: str) -> tuple[str, str] | None:
+    """Return (exercise, normalized_label) or None if video should be skipped."""
+    lower_parts = [p.lower() for p in rel_parts[:-1]]  # folder parts only
+    if len(lower_parts) < 2:
+        return None
+
+    exercise_idx = next((i for i, p in enumerate(lower_parts) if p in FEATURES_BY_EXERCISE), None)
+    if exercise_idx is None or exercise_idx + 1 >= len(lower_parts):
+        return None
+
+    exercise = lower_parts[exercise_idx]
+    raw_label = lower_parts[exercise_idx + 1]
+
+    # Filter by camera viewpoint only if a view folder (front/side/diagonal) is present
+    present_views = [p for p in lower_parts[exercise_idx + 2 :] if p in VIEW_FOLDERS]
+    if present_views and target_view.lower() != "all":
+        if target_view.lower() not in present_views:
+            return None
+
+    label = LABEL_MAP.get(raw_label, raw_label)
+    return exercise, label
+
+
 def process_video(
     video_path: Path,
     subject_id: str,
@@ -127,7 +166,6 @@ def process_video(
         if not ok:
             break
 
-        # Unmirrored RGB frame so anatomical left/right sides are preserved
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         raw_landmarks = detect_landmarks(pose_bundle, rgb)
 
@@ -180,19 +218,14 @@ def main() -> None:
 
     try:
         for vid_path in videos:
-            try:
-                rel = vid_path.relative_to(raw_root)
-                exercise, label = rel.parts[0], rel.parts[1]
-            except (ValueError, IndexError):
-                print(f"[skip] {vid_path} does not match <exercise>/<label>/<file>.mp4 layout")
+            rel = vid_path.relative_to(raw_root)
+            meta = resolve_video_meta(rel.parts, args.view)
+            if meta is None:
                 continue
 
-            if exercise not in FEATURES_BY_EXERCISE:
-                print(f"[skip] Unknown exercise folder '{exercise}' (expected {list(FEATURES_BY_EXERCISE)})")
-                continue
-
+            exercise, label = meta
             video_id = vid_path.stem
-            subject_id = video_id.split("_")[0] if "_" in video_id else "P01"
+            subject_id = parse_subject_id(video_id)
 
             vid_rows, skipped = process_video(
                 video_path=vid_path,
@@ -206,7 +239,7 @@ def main() -> None:
             all_rows.extend(vid_rows)
             total_skipped += skipped
             print(
-                f"[ok] {vid_path.name:20s} | subj={subject_id} | {exercise}/{label} "
+                f"[ok] {vid_path.name:34s} | subj={subject_id} | {exercise}/{label} "
                 f"-> kept {len(vid_rows)} frames (skipped {skipped})"
             )
     finally:
@@ -227,7 +260,7 @@ def main() -> None:
         f"from {df['video_id'].nunique()} videos, {df['subject_id'].nunique()} subjects -> {out_path}"
     )
     print("\nClass breakdown:")
-    print(df.groupby(["exercise", "label"]).size().to_string())
+    print(df.groupby(["exercise", "label"]).agg(frames=("frame", "count"), subjects=("subject_id", "nunique")).to_string())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,30 @@
+{
+  "data": "data/v2_public_squat.csv",
+  "exercise": "squat",
+  "unit": "window",
+  "fps": 30.0,
+  "window": 2.0,
+  "stride": 0.25,
+  "min_purity": 0.8,
+  "features": null,
+  "exclude": null,
+  "models": "dummy,logreg,svm,rf,lgbm,torch_mlp",
+  "folds": 5,
+  "no_search": true,
+  "good_label": "correct",
+  "seed": 42,
+  "n_jobs": -1,
+  "data_version": "v2_public_side_squat_fast",
+  "notes": "",
+  "out": "experiments",
+  "model": "logreg",
+  "exp_id": "20261209-201853-logreg-a222",
+  "feature_columns": [
+    "knee_angle_deg",
+    "hip_angle_deg",
+    "torso_lean_deg",
+    "shin_lean_deg",
+    "hip_depth_ratio",
+    "knee_ankle_offset_ratio"
+  ]
+}
