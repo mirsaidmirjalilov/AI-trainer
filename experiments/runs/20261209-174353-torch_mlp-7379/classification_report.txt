@@ -1,0 +1,9 @@
+                      precision    recall  f1-score   support
+
+             correct      0.828     0.551     0.662       350
+incomplete_extension      0.640     0.829     0.723       234
+  incomplete_flexion      0.811     1.000     0.896       206
+
+            accuracy                          0.751       790
+           macro avg      0.760     0.793     0.760       790
+        weighted avg      0.768     0.751     0.741       790

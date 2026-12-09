@@ -196,29 +196,188 @@ def find_saved_models() -> dict[str, str]:
     return labeled
 
 
-def update_rep_counter(features: dict[str, float], exercise: str, state: dict) -> None:
-    """Simple finite-state machine counting full repetitions from primary joint angle."""
+def extract_active_features(
+    landmarks: dict,
+    width: int,
+    height: int,
+    working_side: str,
+    min_vis: float,
+    exercise: str,
+) -> tuple[str, float, dict[str, float]]:
+    """Prefer the actively curling arm when working_side == 'auto' instead of a resting arm."""
+    if working_side != "auto" or exercise != "bicep_curl":
+        return extract_features(
+            landmarks,
+            width,
+            height,
+            side=working_side,
+            min_visibility=min_vis,
+            exercise=exercise,
+        )
+
+    candidates: list[tuple[str, float, dict[str, float]]] = []
+    last_err: Exception | None = None
+    for s in ("left", "right"):
+        try:
+            candidates.append(
+                extract_features(
+                    landmarks,
+                    width,
+                    height,
+                    side=s,
+                    min_visibility=min_vis,
+                    exercise=exercise,
+                )
+            )
+        except UnusableFrame as exc:
+            last_err = exc
+
+    if not candidates:
+        raise last_err or UnusableFrame("no_usable_arm")
+    if len(candidates) == 1:
+        return candidates[0]
+
+    # Pick whichever arm is actually flexing (smaller elbow angle); fall back to visibility
+    left_res, right_res = candidates[0], candidates[1]
+    left_ang = left_res[2]["elbow_angle_deg"]
+    right_ang = right_res[2]["elbow_angle_deg"]
+    if abs(left_ang - right_ang) > 12.0:
+        return left_res if left_ang < right_ang else right_res
+    return max(candidates, key=lambda item: item[1])
+
+
+def new_rep_state() -> dict:
+    return {
+        "phase": "idle",        # "idle" -> "flexing" -> "extending"
+        "reps": 0,
+        "smooth_angle": None,
+        "rest_angle": None,
+        "min_angle": 180.0,
+        "max_angle": 0.0,
+        "stall_frames": 0,
+        "idle_error_frames": 0,
+        "last_verdict": None,   # (label, conf)
+        "last_range": None,     # (min_angle, max_angle)
+    }
+
+
+def _finalize_rep(
+    state: dict,
+    exercise: str,
+    pred_label: str | None,
+    pred_conf: float | None,
+) -> None:
+    """Count full reps and lock in the ML prediction covering the completed cycle."""
+    min_a = state["min_angle"]
+    max_a = state["max_angle"]
+    state["last_range"] = (min_a, max_a)
+
     if exercise == "squat":
-        angle = features.get("knee_angle_deg")
-        flexed_thresh, extended_thresh = 105.0, 155.0
+        if min_a < 115.0 and max_a > 152.0:
+            state["reps"] += 1
     else:
-        angle = features.get("elbow_angle_deg")
-        flexed_thresh, extended_thresh = 65.0, 145.0
+        if min_a < 75.0 and max_a > 148.0:
+            state["reps"] += 1
 
-    if angle is None:
-        return
+    if pred_label is not None:
+        state["last_verdict"] = (pred_label, pred_conf)
 
-    if state["stage"] == "extended" and angle < flexed_thresh:
-        state["stage"] = "flexed"
-    elif state["stage"] == "flexed" and angle > extended_thresh:
-        state["stage"] = "extended"
-        state["reps"] += 1
+
+def update_rep_cycle(
+    features: dict[str, float],
+    exercise: str,
+    state: dict,
+    pred_label: str | None = None,
+    pred_conf: float | None = None,
+) -> bool:
+    """Track full and partial rep cycles and evaluate the completed window at rep finish."""
+    raw_angle = features.get("knee_angle_deg" if exercise == "squat" else "elbow_angle_deg")
+    if raw_angle is None:
+        return False
+
+    prev = state.get("smooth_angle")
+    angle = raw_angle if prev is None else (0.55 * raw_angle + 0.45 * prev)
+    state["smooth_angle"] = angle
+
+    if exercise == "squat":
+        abs_flex_trigger = 152.0
+        min_dip_req = 138.0
+        reversal_margin = 12.0
+        top_reset = 160.0
+    else:
+        abs_flex_trigger = 142.0
+        min_dip_req = 122.0
+        reversal_margin = 12.0
+        top_reset = 158.0
+
+    phase = state["phase"]
+
+    if phase == "idle":
+        if state["rest_angle"] is None:
+            state["rest_angle"] = angle
+        else:
+            state["rest_angle"] = 0.85 * state["rest_angle"] + 0.15 * angle
+
+        dynamic_trigger = min(abs_flex_trigger, state["rest_angle"] - 10.0)
+        if angle < dynamic_trigger:
+            state["phase"] = "flexing"
+            state["min_angle"] = angle
+            state["max_angle"] = state["rest_angle"]
+            state["stall_frames"] = 0
+            state["idle_error_frames"] = 0
+            return True
+        return False
+
+    if phase == "flexing":
+        state["min_angle"] = min(state["min_angle"], angle)
+        if state["min_angle"] < min_dip_req and angle > state["min_angle"] + reversal_margin:
+            state["phase"] = "extending"
+            state["max_angle"] = angle
+            state["stall_frames"] = 0
+        elif angle > top_reset:
+            state["phase"] = "idle"
+            state["rest_angle"] = angle
+            state["min_angle"] = 180.0
+            state["max_angle"] = 0.0
+            return False
+        return True
+
+    if phase == "extending":
+        if angle > state["max_angle"] + 1.0:
+            state["max_angle"] = angle
+            state["stall_frames"] = 0
+        else:
+            state["stall_frames"] += 1
+
+        extended_span = state["max_angle"] - state["min_angle"]
+        full_lockout = angle >= top_reset
+        started_next_rep = extended_span >= 22.0 and angle < state["max_angle"] - reversal_margin
+        paused_short = extended_span >= 22.0 and angle < top_reset and state["stall_frames"] >= 8
+
+        if full_lockout or started_next_rep or paused_short:
+            _finalize_rep(state, exercise, pred_label, pred_conf)
+            if started_next_rep:
+                state["phase"] = "flexing"
+                state["min_angle"] = angle
+                state["max_angle"] = angle
+                state["stall_frames"] = 0
+                return True
+            state["phase"] = "idle"
+            state["rest_angle"] = angle
+            state["min_angle"] = 180.0
+            state["max_angle"] = 0.0
+            state["stall_frames"] = 0
+            return False
+        return True
+
+    return False
 
 
 def format_feedback(label: str) -> str:
     """Turn snake_case class names into readable coaching cues."""
     cues = {
         "correct": "GOOD FORM — KEEP GOING",
+        "bad_form": "BAD FORM — CHECK TECHNIQUE",
         "shallow_depth": "GO LOWER (SHALLOW DEPTH)",
         "knees_caving": "KEEP KNEES ALIGNED",
         "back_rounding": "KEEP YOUR BACK STRAIGHT",
@@ -235,7 +394,7 @@ def main() -> None:
     # --- Sidebar Controls ---
     st.sidebar.header("1. Exercise & Model")
     exercise = st.sidebar.selectbox("Exercise", ["bicep_curl", "squat"])
-    working_side = st.sidebar.selectbox("Working Side", ["auto", "left", "right"])
+    working_side = st.sidebar.selectbox("Working Side", ["auto", "right", "left"])
 
     model_map = find_saved_models()
     model_labels = list(model_map.keys())
@@ -247,7 +406,12 @@ def main() -> None:
     model_path_str = custom_model_path.strip() or model_map.get(selected_label, "")
 
     st.sidebar.header("2. Inference Settings")
-    smoothing = st.sidebar.slider("Prediction smoothing (frames)", min_value=1, max_value=15, value=1)
+    feedback_mode = st.sidebar.radio(
+        "Feedback timing",
+        ["After each rep", "Continuous (every window)"],
+        index=0,
+    )
+    smoothing = st.sidebar.slider("Prediction smoothing (windows)", min_value=1, max_value=10, value=1)
     min_vis = st.sidebar.slider("Min joint visibility", min_value=0.3, max_value=0.9, value=0.5, step=0.05)
 
     st.sidebar.header("3. Video Source")
@@ -256,19 +420,17 @@ def main() -> None:
     if source_mode == "Upload Video (.mp4)":
         uploaded_file = st.sidebar.file_uploader("Choose video clip", type=["mp4", "mov", "avi"])
 
-    if "rep_state" not in st.session_state or st.session_state.get("last_exercise") != exercise:
-        st.session_state["rep_state"] = {"stage": "extended", "reps": 0}
-        st.session_state["last_exercise"] = exercise
-
     model_sig = f"{exercise}:{model_path_str}"
-    if st.session_state.get("model_sig") != model_sig:
+    if "rep_state" not in st.session_state or st.session_state.get("model_sig") != model_sig:
+        st.session_state["rep_state"] = new_rep_state()
         st.session_state["model_sig"] = model_sig
         st.session_state["last_pred"] = None
 
     col_btn1, col_btn2 = st.sidebar.columns(2)
     run_stream = col_btn1.toggle("Start", value=False)
     if col_btn2.button("Reset Reps"):
-        st.session_state["rep_state"] = {"stage": "extended", "reps": 0}
+        st.session_state["rep_state"] = new_rep_state()
+        st.session_state["last_pred"] = None
 
     # --- Load Predictor ---
     predictor = None
@@ -295,6 +457,8 @@ def main() -> None:
         primary_angle_slot = m3.empty()
         torso_angle_slot = m4.empty()
 
+        range_slot = st.empty()
+        raw_pred_slot = st.empty()
         fps_slot = st.empty()
 
     if not run_stream:
@@ -333,7 +497,11 @@ def main() -> None:
                     banner_slot.info("Video finished. Toggle Start off/on to replay.")
                 break
 
-            # Run MediaPipe on the unmirrored frame so LEFT/RIGHT match real anatomy
+            now = time.perf_counter()
+            dt = now - prev_time
+            prev_time = now
+            fps = 1.0 / max(dt, 1e-6)
+
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             raw_landmarks = detect_pose_landmarks(pose_bundle, rgb)
             h, w = rgb.shape[:2]
@@ -345,17 +513,45 @@ def main() -> None:
                 landmarks = named_landmarks(raw_landmarks)
 
                 try:
-                    side, _vis, feats = extract_features(
+                    side, _vis, feats = extract_active_features(
                         landmarks,
                         w,
                         h,
-                        side=working_side,
-                        min_visibility=min_vis,
+                        working_side=working_side,
+                        min_vis=min_vis,
                         exercise=exercise,
                     )
-                    update_rep_counter(feats, exercise, st.session_state["rep_state"])
 
-                    reps_slot.metric("Repetitions", st.session_state["rep_state"]["reps"])
+                    pred_label: str | None = None
+                    pred_conf: float | None = None
+
+                    if predictor is not None:
+                        pred = predictor.push(feats)
+                        if pred is not None:
+                            st.session_state["last_pred"] = pred
+
+                        active_pred = st.session_state.get("last_pred")
+                        if active_pred is not None:
+                            pred_label = getattr(active_pred, "label", str(active_pred))
+                            pred_conf = getattr(active_pred, "confidence", None)
+
+                    rep_state = st.session_state["rep_state"]
+                    in_rep = update_rep_cycle(
+                        feats,
+                        exercise,
+                        rep_state,
+                        pred_label=pred_label,
+                        pred_conf=pred_conf,
+                    )
+
+                    primary_angle = feats["knee_angle_deg"] if exercise == "squat" else feats["elbow_angle_deg"]
+                    bent_thresh = 148.0 if exercise == "squat" else 138.0
+                    if not in_rep and pred_label not in (None, "correct") and primary_angle < bent_thresh:
+                        rep_state["idle_error_frames"] += 1
+                    else:
+                        rep_state["idle_error_frames"] = 0
+
+                    reps_slot.metric("Repetitions", rep_state["reps"])
                     side_slot.metric("Tracked Side", side.upper())
 
                     if exercise == "squat":
@@ -364,27 +560,58 @@ def main() -> None:
                         primary_angle_slot.metric("Elbow Angle", f"{feats['elbow_angle_deg']:.1f}°")
                     torso_angle_slot.metric("Torso Lean", f"{feats['torso_lean_deg']:.1f}°")
 
-                    if predictor is not None:
-                        pred = predictor.push(feats)
-                        if pred is not None:
-                            st.session_state["last_pred"] = pred
+                    last_rng = rep_state.get("last_range")
+                    if last_rng is not None:
+                        range_slot.caption(f"Last rep angle range: {last_rng[0]:.0f}° – {last_rng[1]:.0f}°")
+                    raw_pred_slot.caption(
+                        f"Phase: {rep_state['phase']} | Live model window: {pred_label or 'buffering'}"
+                    )
 
-                        active_pred = st.session_state.get("last_pred")
-                        if active_pred is None:
-                            msg = "BUFFERING FRAMES..."
-                            banner_slot.info(msg)
-                            banner_to_draw = (msg, "info")
-                        else:
-                            label = getattr(active_pred, "label", str(active_pred))
-                            conf = getattr(active_pred, "confidence", None)
-                            conf_txt = f" ({conf * 100:.0f}%)" if isinstance(conf, (int, float)) else ""
-                            msg = f"{format_feedback(label)}{conf_txt}"
-                            if label == "correct":
-                                banner_slot.success(msg)
-                                banner_to_draw = (msg, "success")
-                            else:
+                    if predictor is not None:
+                        if feedback_mode == "After each rep":
+                            if in_rep and exercise == "squat" and pred_label == "back_rounding":
+                                msg = format_feedback("back_rounding")
                                 banner_slot.error(msg)
                                 banner_to_draw = (msg, "error")
+                            elif in_rep:
+                                msg = "TRACKING REP..."
+                                banner_slot.info(msg)
+                                banner_to_draw = (msg, "info")
+                            elif rep_state["idle_error_frames"] >= 8 and pred_label is not None:
+                                conf_txt = f" ({pred_conf * 100:.0f}%)" if isinstance(pred_conf, (int, float)) else ""
+                                msg = f"{format_feedback(pred_label)}{conf_txt}"
+                                banner_slot.error(msg)
+                                banner_to_draw = (msg, "error")
+                            else:
+                                verdict = rep_state.get("last_verdict")
+                                if verdict is None:
+                                    msg = "READY — PERFORM A REP"
+                                    banner_slot.info(msg)
+                                    banner_to_draw = (msg, "info")
+                                else:
+                                    v_label, v_conf = verdict
+                                    conf_txt = f" ({v_conf * 100:.0f}%)" if isinstance(v_conf, (int, float)) else ""
+                                    msg = f"LAST REP: {format_feedback(v_label)}{conf_txt}"
+                                    if v_label == "correct":
+                                        banner_slot.success(msg)
+                                        banner_to_draw = (msg, "success")
+                                    else:
+                                        banner_slot.error(msg)
+                                        banner_to_draw = (msg, "error")
+                        else:
+                            if pred_label is None:
+                                msg = "BUFFERING FRAMES..."
+                                banner_slot.info(msg)
+                                banner_to_draw = (msg, "info")
+                            else:
+                                conf_txt = f" ({pred_conf * 100:.0f}%)" if isinstance(pred_conf, (int, float)) else ""
+                                msg = f"{format_feedback(pred_label)}{conf_txt}"
+                                if pred_label == "correct":
+                                    banner_slot.success(msg)
+                                    banner_to_draw = (msg, "success")
+                                else:
+                                    banner_slot.error(msg)
+                                    banner_to_draw = (msg, "error")
                     else:
                         banner_slot.info("Pose tracked — attach a trained .joblib model for form classification.")
 
@@ -403,11 +630,7 @@ def main() -> None:
             if banner_to_draw is not None:
                 draw_status_banner(rgb, banner_to_draw[0], banner_to_draw[1])
 
-            now = time.perf_counter()
-            fps = 1.0 / max(now - prev_time, 1e-6)
-            prev_time = now
             fps_slot.caption(f"Processing speed: {fps:.1f} FPS")
-
             frame_slot.image(rgb, channels="RGB", use_container_width=True)
     finally:
         cap.release()

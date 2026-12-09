@@ -1,0 +1,47 @@
+{
+  "cv_folds": 5,
+  "macro_f1_mean": 0.6686900253263592,
+  "macro_f1_std": 0.24930284448537518,
+  "fold_f1": [
+    0.4291,
+    0.9507,
+    0.994,
+    0.471,
+    0.4987
+  ],
+  "oof_macro_f1": 0.6901556267778858,
+  "oof_accuracy": 0.6772151898734177,
+  "oof_balanced_acc": 0.7193732193732193,
+  "fold_params": [
+    {
+      "clf__learning_rate": 0.1,
+      "clf__max_depth": 6
+    },
+    {
+      "clf__learning_rate": 0.05,
+      "clf__max_depth": 6
+    },
+    {
+      "clf__learning_rate": 0.1,
+      "clf__max_depth": 6
+    },
+    {
+      "clf__learning_rate": 0.1,
+      "clf__max_depth": 3
+    },
+    {
+      "clf__learning_rate": 0.05,
+      "clf__max_depth": 3
+    }
+  ],
+  "fit_seconds": 8.83,
+  "bad_recall": 0.8204545454545454,
+  "bad_precision": 0.6735074626865671,
+  "final_params": {
+    "clf__learning_rate": 0.05,
+    "clf__max_depth": 3
+  },
+  "latency_ms_median": 0.7120999998733168,
+  "latency_ms_p95": 1.182699999117175,
+  "model_size_kb": 547.9
+}

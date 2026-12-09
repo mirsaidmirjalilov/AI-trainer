@@ -1,0 +1,9 @@
+               precision    recall  f1-score   support
+
+back_rounding      0.879     0.889     0.884       596
+      correct      0.858     0.925     0.890       465
+shallow_depth      0.640     0.536     0.583       265
+
+     accuracy                          0.831      1326
+    macro avg      0.792     0.783     0.786      1326
+ weighted avg      0.824     0.831     0.826      1326
