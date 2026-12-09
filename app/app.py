@@ -261,6 +261,15 @@ def main() -> None:
     )
     model_path_str = model_map.get(selected_label, "")
 
+    st.sidebar.header("3. Video Source")
+    source_mode = st.sidebar.radio("Input", ["Webcam", "Upload Video (.mp4)"])
+    cam_index = 0
+    uploaded_file = None
+    if source_mode == "Webcam":
+        cam_index = st.sidebar.selectbox("Camera index", [0, 1, 2], index=0)
+    else:
+        uploaded_file = st.sidebar.file_uploader("Choose video clip", type=["mp4", "mov", "avi"])
+
     st.sidebar.header("2. Settings")
     smoothing = st.sidebar.slider("Prediction smoothing (windows)", min_value=1, max_value=8, value=2)
     min_vis = st.sidebar.slider("Min joint visibility", min_value=0.3, max_value=0.9, value=0.5, step=0.05)
@@ -320,7 +329,10 @@ def main() -> None:
 
     temp_video_path = None
     if source_mode == "Webcam":
-        cap = cv2.VideoCapture(0)
+        cap = cv2.VideoCapture(cam_index, cv2.CAP_DSHOW) if sys.platform.startswith("win") else cv2.VideoCapture(
+            cam_index)
+        if not cap.isOpened():
+            cap = cv2.VideoCapture(cam_index)
     else:
         if uploaded_file is None:
             banner_slot.warning("Upload an .mp4 video in the sidebar first.")
