@@ -275,10 +275,26 @@ def main() -> None:
     min_vis = st.sidebar.slider("Min joint visibility", min_value=0.3, max_value=0.9, value=0.5, step=0.05)
 
     st.sidebar.header("3. Video Source")
-    source_mode = st.sidebar.radio("Input", ["Webcam", "Upload Video (.mp4)"])
+    source_mode = st.sidebar.radio(
+        "Input",
+        ["Webcam", "Upload Video (.mp4)"],
+        key="video_source_radio",
+    )
+    cam_index = 0
     uploaded_file = None
-    if source_mode == "Upload Video (.mp4)":
-        uploaded_file = st.sidebar.file_uploader("Choose video clip", type=["mp4", "mov", "avi"])
+    if source_mode == "Webcam":
+        cam_index = st.sidebar.selectbox(
+            "Camera index",
+            [0, 1, 2],
+            index=0,
+            key="cam_index_select",
+        )
+    else:
+        uploaded_file = st.sidebar.file_uploader(
+            "Choose video clip",
+            type=["mp4", "mov", "avi"],
+            key="video_uploader",
+        )
 
     if "rep_state" not in st.session_state or st.session_state.get("last_exercise") != exercise:
         st.session_state["rep_state"] = {"stage": "extended", "reps": 0, "smooth_angle": None}
