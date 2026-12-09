@@ -1,0 +1,29 @@
+{
+  "data": "data/v4_aug_bicep.csv",
+  "exercise": "bicep_curl",
+  "unit": "window",
+  "fps": 30.0,
+  "window": 1.0,
+  "stride": 0.25,
+  "min_purity": 0.8,
+  "features": null,
+  "exclude": null,
+  "models": "dummy,stump,logreg,knn,svm,rf,lgbm,xgb,mlp,torch_mlp",
+  "folds": 5,
+  "no_search": false,
+  "good_label": "correct",
+  "seed": 42,
+  "n_jobs": -1,
+  "data_version": "v4_augmented_bicep_w1",
+  "notes": "",
+  "out": "experiments",
+  "model": "logreg",
+  "exp_id": "20261209-214659-logreg-e6e7",
+  "feature_columns": [
+    "elbow_angle_deg",
+    "upper_arm_torso_angle_deg",
+    "torso_lean_deg",
+    "wrist_height_ratio",
+    "elbow_torso_offset_ratio"
+  ]
+}

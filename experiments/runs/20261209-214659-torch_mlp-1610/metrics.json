@@ -1,0 +1,71 @@
+{
+  "cv_folds": 5,
+  "macro_f1_mean": 0.7129053878818017,
+  "macro_f1_std": 0.28826691549408184,
+  "fold_f1": [
+    0.1491,
+    0.9022,
+    0.9297,
+    0.8261,
+    0.7575
+  ],
+  "oof_macro_f1": 0.730349643304981,
+  "oof_accuracy": 0.7314127997239952,
+  "oof_balanced_acc": 0.7310234519496789,
+  "fold_params": [
+    {
+      "clf__dropout": 0.3,
+      "clf__hidden_sizes": [
+        64,
+        32
+      ],
+      "clf__lr": 0.001
+    },
+    {
+      "clf__dropout": 0.2,
+      "clf__hidden_sizes": [
+        64,
+        32
+      ],
+      "clf__lr": 0.001
+    },
+    {
+      "clf__dropout": 0.2,
+      "clf__hidden_sizes": [
+        64,
+        32
+      ],
+      "clf__lr": 0.001
+    },
+    {
+      "clf__dropout": 0.2,
+      "clf__hidden_sizes": [
+        128,
+        64
+      ],
+      "clf__lr": 0.001
+    },
+    {
+      "clf__dropout": 0.3,
+      "clf__hidden_sizes": [
+        64,
+        32
+      ],
+      "clf__lr": 0.0003
+    }
+  ],
+  "fit_seconds": 242.21,
+  "bad_recall": 0.6731503994442515,
+  "bad_precision": 0.7588097102584181,
+  "final_params": {
+    "clf__dropout": 0.3,
+    "clf__hidden_sizes": [
+      128,
+      64
+    ],
+    "clf__lr": 0.0003
+  },
+  "latency_ms_median": 0.5781499985459959,
+  "latency_ms_p95": 0.7254199974340736,
+  "model_size_kb": 62.5
+}

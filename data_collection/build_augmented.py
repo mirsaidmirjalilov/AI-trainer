@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Build clean, group-safe binary dataset (v3_augmented) from public correct + cleaned team videos."""
+"""Build balanced, domain-unbiased binary dataset (v3_augmented) for squat and bicep_curl."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -27,7 +27,6 @@ BICEP_COLS = [
     "elbow_torso_offset_ratio",
 ]
 
-# Keep only geometrically valid team videos (drop shallow 'correct' squats & front-view bicep clips)
 KEEP_TEAM_SQUAT = {
     "20261206_164156",
     "20261206_164256",
@@ -57,15 +56,17 @@ KEEP_TEAM_BICEP = {
 }
 
 
-def trim_standing_edges(df_vid: pd.DataFrame, primary_col: str, stand_thresh: float = 160.0, min_len: int = 75) -> pd.DataFrame:
-    """Trim static standing pauses at the start/end of a recording while keeping enough frames for 2s windows."""
+def trim_standing_edges(
+    df_vid: pd.DataFrame, primary_col: str, stand_thresh: float = 160.0, min_len: int = 45
+) -> pd.DataFrame:
+    """Trim static standing pauses at start/end while keeping enough frames for windows."""
     vals = df_vid[primary_col].to_numpy()
     active = np.where(vals < stand_thresh)[0]
     if len(active) == 0:
         return df_vid.reset_index(drop=True)
 
-    start = max(0, int(active[0]) - 6)
-    end = min(len(df_vid), int(active[-1]) + 7)
+    start = max(0, int(active[0]) - 4)
+    end = min(len(df_vid), int(active[-1]) + 5)
     if end - start < min_len:
         pad = (min_len - (end - start)) // 2 + 1
         start = max(0, start - pad)
@@ -77,9 +78,9 @@ def trim_standing_edges(df_vid: pd.DataFrame, primary_col: str, stand_thresh: fl
 
 
 def time_warp_video(df_vid: pd.DataFrame, feat_cols: list[str], speed_factor: float, suffix: str) -> pd.DataFrame:
-    """Resample feature trajectories along time to simulate faster/slower rep cadence."""
+    """Resample feature trajectories along time to simulate faster/slower rep speed."""
     n = len(df_vid)
-    new_n = max(75, int(round(n / speed_factor)))
+    new_n = max(45, int(round(n / speed_factor)))
     old_t = np.linspace(0.0, 1.0, n)
     new_t = np.linspace(0.0, 1.0, new_n)
 
@@ -102,7 +103,7 @@ def jitter_video(
     suffix: str,
     angle_sigma: float = 1.8,
 ) -> pd.DataFrame:
-    """Add realistic MediaPipe landmark noise and slight posture offset."""
+    """Add realistic webcam MediaPipe noise and slight camera-tilt offset."""
     out = df_vid.copy().reset_index(drop=True)
     out["video_id"] = f"{out['video_id'].iloc[0]}_{suffix}"
     out["frame"] = np.arange(len(out))
@@ -110,7 +111,8 @@ def jitter_video(
     for col in feat_cols:
         arr = out[col].to_numpy(dtype=float)
         if col.endswith("_deg"):
-            drift = rng.normal(0.0, 1.5)
+            # Do not shift primary flexion angle bias, only posture/camera tilt columns
+            drift = 0.0 if col in ("knee_angle_deg", "elbow_angle_deg") else rng.normal(0.0, 3.0)
             noise = rng.normal(0.0, angle_sigma, size=len(arr))
             out[col] = np.clip(arr + drift + noise, 5.0, 180.0)
         else:
@@ -119,53 +121,65 @@ def jitter_video(
     return out
 
 
-def synthesize_bad_from_public(
+def synthesize_bad_variant(
     df_vid: pd.DataFrame,
     exercise: str,
     rng: np.random.Generator,
     mode: str,
 ) -> pd.DataFrame:
-    """Create biomechanically consistent bad_form variants from public correct subjects (keeping subject_id)."""
+    """Generate biomechanically realistic bad_form from any subject (keeps subject_id -> zero leakage)."""
     out = df_vid.copy().reset_index(drop=True)
     out["label"] = "bad_form"
-    out["video_id"] = f"{out['video_id'].iloc[0]}_syn_{mode}"
+    out["video_id"] = f"{out['video_id'].iloc[0]}_bad_{mode}"
     out["frame"] = np.arange(len(out))
 
     if exercise == "squat":
-        # Compress deep knee flexion (e.g., 75 deg) into shallow depth (118-132 deg) + higher hip position
-        target_min = rng.uniform(118.0, 130.0)
         knee = out["knee_angle_deg"].to_numpy(dtype=float)
-        cur_min = max(40.0, float(np.percentile(knee, 5)))
-        if cur_min < target_min:
+        hip = out["hip_angle_deg"].to_numpy(dtype=float)
+        torso = out["torso_lean_deg"].to_numpy(dtype=float)
+        hip_r = out["hip_depth_ratio"].to_numpy(dtype=float)
+
+        if mode == "shallow":
+            # Stop squat early at ~115-132 deg instead of full depth (70-90 deg)
+            target_min = rng.uniform(116.0, 130.0)
+            cur_min = max(45.0, float(np.percentile(knee, 5)))
             scale = (180.0 - target_min) / max(180.0 - cur_min, 1.0)
-            out["knee_angle_deg"] = np.clip(180.0 - (180.0 - knee) * scale + rng.normal(0, 1.5, len(knee)), 95.0, 180.0)
-            out["hip_angle_deg"] = np.clip(
-                180.0 - (180.0 - out["hip_angle_deg"].to_numpy(dtype=float)) * scale + rng.normal(0, 1.5, len(knee)),
-                85.0,
-                180.0,
-            )
-            # Shallower squat means hip stays higher above knee (more negative hip_depth_ratio)
-            hip_r = out["hip_depth_ratio"].to_numpy(dtype=float)
-            out["hip_depth_ratio"] = hip_r * scale - 0.12 + rng.normal(0, 0.01, len(hip_r))
+            scale = min(scale, 0.72)
+            out["knee_angle_deg"] = np.clip(180.0 - (180.0 - knee) * scale + rng.normal(0, 1.5, len(knee)), 105.0, 180.0)
+            out["hip_angle_deg"] = np.clip(180.0 - (180.0 - hip) * scale + rng.normal(0, 1.5, len(hip)), 95.0, 180.0)
+            out["hip_depth_ratio"] = hip_r * scale - 0.14 + rng.normal(0, 0.01, len(hip_r))
+        else:
+            # Excessive forward torso lean / back rounding at the bottom of the squat
+            flex_weight = np.clip((170.0 - knee) / 90.0, 0.0, 1.0)
+            extra_lean = rng.uniform(22.0, 32.0) * flex_weight
+            out["torso_lean_deg"] = np.clip(torso + extra_lean + rng.normal(0, 1.5, len(torso)), 0.0, 95.0)
+            out["hip_angle_deg"] = np.clip(hip - extra_lean * 0.8 + rng.normal(0, 1.5, len(hip)), 25.0, 180.0)
     else:
         elbow = out["elbow_angle_deg"].to_numpy(dtype=float)
+        upper_arm = out["upper_arm_torso_angle_deg"].to_numpy(dtype=float)
+        wrist_r = out["wrist_height_ratio"].to_numpy(dtype=float)
+        elbow_off = out["elbow_torso_offset_ratio"].to_numpy(dtype=float)
+
         if mode == "inc_flex":
-            # Stop curl halfway up (min angle ~82-95 deg instead of 35-50 deg)
-            target_min = rng.uniform(82.0, 94.0)
-            cur_min = max(15.0, float(np.percentile(elbow, 5)))
-            scale = (180.0 - target_min) / max(180.0 - cur_min, 1.0)
-            new_elbow = 180.0 - (180.0 - elbow) * scale + rng.normal(0, 1.5, len(elbow))
-            out["elbow_angle_deg"] = np.clip(new_elbow, 75.0, 180.0)
-            out["wrist_height_ratio"] = np.minimum(out["wrist_height_ratio"].to_numpy(dtype=float), 0.12)
-        else:
-            # Incomplete extension: never lower arm past ~102-118 deg
-            target_max = rng.uniform(102.0, 118.0)
-            cur_max = min(180.0, float(np.percentile(elbow, 95)))
+            # Stop curl halfway up (min angle ~82-98 deg instead of 35-55 deg)
+            target_min = rng.uniform(82.0, 96.0)
             cur_min = max(20.0, float(np.percentile(elbow, 5)))
-            scale = (target_max - cur_min) / max(cur_max - cur_min, 1.0)
-            new_elbow = cur_min + (elbow - cur_min) * scale + rng.normal(0, 1.5, len(elbow))
-            out["elbow_angle_deg"] = np.clip(new_elbow, 20.0, 125.0)
-            out["wrist_height_ratio"] = np.maximum(out["wrist_height_ratio"].to_numpy(dtype=float), -0.15)
+            scale = min((180.0 - target_min) / max(180.0 - cur_min, 1.0), 0.72)
+            out["elbow_angle_deg"] = np.clip(180.0 - (180.0 - elbow) * scale + rng.normal(0, 1.5, len(elbow)), 78.0, 180.0)
+            out["wrist_height_ratio"] = np.minimum(wrist_r * scale, 0.08)
+        elif mode == "inc_ext":
+            # Never lower arm all the way down (max angle ~105-122 deg instead of 160-175 deg)
+            target_max = rng.uniform(106.0, 122.0)
+            cur_max = min(180.0, float(np.percentile(elbow, 95)))
+            cur_min = max(25.0, float(np.percentile(elbow, 5)))
+            scale = min((target_max - cur_min) / max(cur_max - cur_min, 1.0), 0.65)
+            out["elbow_angle_deg"] = np.clip(cur_min + (elbow - cur_min) * scale + rng.normal(0, 1.5, len(elbow)), 25.0, 125.0)
+            out["wrist_height_ratio"] = np.maximum(wrist_r, -0.10)
+        else:
+            # Elbow swinging forward + torso swaying
+            flex_weight = np.clip((165.0 - elbow) / 110.0, 0.0, 1.0)
+            out["upper_arm_torso_angle_deg"] = np.clip(upper_arm + rng.uniform(18.0, 28.0) * flex_weight, 0.0, 85.0)
+            out["elbow_torso_offset_ratio"] = elbow_off + 0.16 * flex_weight
 
     return out
 
@@ -185,41 +199,37 @@ def build_exercise_dataset(
     team = pd.read_csv(team_csv)[META_COLS + feat_cols].copy()
     team = team[team["video_id"].isin(keep_team_ids)].copy()
     team["label"] = team["label"].apply(lambda x: "correct" if x == "correct" else "bad_form")
-    # Give each independent team recording its own group ID so StratifiedGroupKFold never splits a video across folds
     team["subject_id"] = "team_" + team["video_id"].astype(str)
 
     parts: list[pd.DataFrame] = []
 
-    # 1. Public correct subjects (keep original + 1 slight tempo/noise variant per subject for robustness)
-    public_subjects = sorted(pub_correct["subject_id"].unique())
-    for idx, subj in enumerate(public_subjects):
+    # Every public subject contributes BOTH correct and bad_form -> eliminates studio-vs-room bias!
+    for idx, subj in enumerate(sorted(pub_correct["subject_id"].unique())):
         g = pub_correct[pub_correct["subject_id"] == subj].sort_values("frame")
         g_trim = trim_standing_edges(g, feat_cols[0])
         parts.append(g_trim)
-        parts.append(jitter_video(g_trim, feat_cols, rng, suffix="jit1", angle_sigma=1.5))
+        parts.append(jitter_video(g_trim, feat_cols, rng, suffix="jit1", angle_sigma=1.6))
 
-        # Use first 10 public subjects to also synthesize cross-subject bad_form variants (same subject_id -> zero leakage)
-        if idx < 10:
-            if exercise == "squat":
-                parts.append(synthesize_bad_from_public(g_trim, exercise, rng, mode="shallow"))
-            else:
-                mode = "inc_flex" if idx % 2 == 0 else "inc_ext"
-                parts.append(synthesize_bad_from_public(g_trim, exercise, rng, mode=mode))
+        if exercise == "squat":
+            mode = "shallow" if idx % 3 != 0 else "lean"
+        else:
+            mode = ("inc_flex", "inc_ext", "swing")[idx % 3]
+        parts.append(synthesize_bad_variant(g_trim, exercise, rng, mode=mode))
 
-    # 2. Cleaned team recordings + 3 group-preserving augmentations per recording
-    for vid_id, g in team.groupby("video_id", sort=False):
+    # Cleaned team videos + tempo/noise augmentations (grouped by recording)
+    for _, g in team.groupby("video_id", sort=False):
         g_trim = trim_standing_edges(g.sort_values("frame"), feat_cols[0])
         parts.append(g_trim)
         parts.append(jitter_video(g_trim, feat_cols, rng, suffix="jit1", angle_sigma=1.8))
-        parts.append(time_warp_video(g_trim, feat_cols, speed_factor=1.15, suffix="fast"))
-        parts.append(time_warp_video(g_trim, feat_cols, speed_factor=0.87, suffix="slow"))
+        parts.append(time_warp_video(g_trim, feat_cols, speed_factor=1.18, suffix="fast"))
+        parts.append(time_warp_video(g_trim, feat_cols, speed_factor=0.85, suffix="slow"))
 
     final_df = pd.concat(parts, ignore_index=True)
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     final_df.to_csv(out_csv, index=False, float_format="%.4f")
 
     print(f"=== {exercise.upper()} -> {out_csv} ===")
-    print(f"Total rows: {len(final_df)} | Videos: {final_df['video_id'].nunique()} | Groups: {final_df['subject_id'].nunique()}")
+    print(f"Rows: {len(final_df)} | Videos: {final_df['video_id'].nunique()} | Groups: {final_df['subject_id'].nunique()}")
     print(
         final_df.groupby("label")
         .agg(frames=("frame", "count"), videos=("video_id", "nunique"), groups=("subject_id", "nunique"))
@@ -234,8 +244,9 @@ def main() -> None:
         exercise="squat",
         feat_cols=SQUAT_COLS,
         public_csv=DATA_DIR / "v2_public_squat.csv",
-        team_csv=ARCHIVE_DIR / "team_squat.csv",        keep_team_ids=KEEP_TEAM_SQUAT,
-        out_csv=DATA_DIR / "v3_aug_squat.csv",
+        team_csv=ARCHIVE_DIR / "team_squat.csv",
+        keep_team_ids=KEEP_TEAM_SQUAT,
+        out_csv=DATA_DIR / "v4_aug_squat.csv",
         rng=rng,
     )
     build_exercise_dataset(
@@ -244,7 +255,7 @@ def main() -> None:
         public_csv=DATA_DIR / "v2_public_bicep.csv",
         team_csv=ARCHIVE_DIR / "team_bicep.csv",
         keep_team_ids=KEEP_TEAM_BICEP,
-        out_csv=DATA_DIR / "v3_aug_bicep.csv",
+        out_csv=DATA_DIR / "v4_aug_bicep.csv",
         rng=rng,
     )
 
